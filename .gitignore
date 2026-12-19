@@ -1,0 +1,25 @@
+# Vivado generated
+.Xil/
+*.cache/
+*.runs/
+*.sim/
+*.gen/
+*.hw/
+*.ip_user_files/
+*.jou
+*.log
+*.str
+*.pb
+*.wdb
+xsim.dir/
+webtalk*
+usage_statistics_webtalk.*
+vivado_pid*.str
+build/
+clockInfo.txt
+dfx_runtime.txt
+**/dfx_runtime.txt
+
+# Python / benchmark scratch
+__pycache__/
+bench/data/
