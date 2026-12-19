@@ -1,22 +1,48 @@
 # FPGA Order Book
 
-An order book on an Arty A7-100T, written in SystemVerilog. You send it orders
-as UDP packets over Ethernet; it parses the frames, keeps a bid/ask book in
-block RAM, matches orders that cross, and works out a quote around the mid
-price. The results come back over the USB serial port.
+A low-latency trading pipeline built from scratch in SystemVerilog and running
+on real hardware (Digilent Arty A7-100T). Orders arrive as UDP packets over
+Ethernet. The FPGA parses the raw frames itself, with no CPU or IP cores,
+then matches the orders against a bid/ask book in block RAM and updates a
+quote. **It has a result 400 ns after the last bit of the packet arrives.**
 
+## Results
+
+| | |
+|---|---|
+| Wire-to-result latency | **400 ns** after the end of the frame (resting order, 25 MHz) |
+| Order book time | 5.8 clock cycles per order on average, the same on every run |
+| vs. Python | **15x faster** network-to-result than the same logic in Python on a Ryzen 7 7700X (400 ns vs 6.2 µs), with a 20x smaller worst case |
+| Accuracy | **0 mismatches** against a Python reference across 300,000 random orders |
+| Verification | 230 self-checking simulation checks across 9 testbenches, plus 24/24 tests on the physical board |
+| Fits in | 8% of the LUTs and 32 of 135 BRAM tiles; all timing constraints met (+3.7 ns slack) |
+
+![Cores needed to keep up with the busiest millisecond of US equity quotes](docs/cores_at_peak_ms.png)
+
+At the busiest millisecond of 2025 US quote traffic (8.6 million messages a
+second), the Python version would need 53 CPU cores to keep up. One FPGA
+pipeline handles it at 67% load, given a 10G link and the 75 MHz clock the logic can reach. The full analysis, which uses NYSE/CTA market data, is in
+**[docs/fpga_vs_python.md](docs/fpga_vs_python.md)**.
+
+## What's in it
+
+- **Ethernet from the wire up:** an MII receiver with preamble/SFD sync and CRC-32 check, then IPv4 and UDP filters, all done in the logic.
+- **A matching engine in hardware:** 11,000 price levels per side, orders that sweep multiple levels, and cancels. An occupancy bitmap finds the next best price in 1–2 cycles, however far away it is.
+- **Board bring-up:** an MMCM for the clocks, PHY reset sequencing, I/O timing constraints, a clean crossing between clock domains, and a UART that reports status.
+- **Verification:** unit testbenches for every module, an end-to-end test that drives real Ethernet frames, randomized checks against a Python model, and a hardware test script that drives the board over a real network link.
+
+```mermaid
+flowchart LR
+    PC[PC / feed] -- Ethernet --> PHY[DP83848 PHY]
+    PHY -- MII --> MAC[eth_mac<br/>CRC check]
+    MAC --> IP[ipv4_parser] --> UDP[udp_parser] --> DEC[order_decoder]
+    DEC --> Q[16-deep<br/>order queue] --> BOOK[order_book_fsm<br/>BRAM bid/ask books]
+    BOOK --> QE[quote_engine]
+    BOOK --> RT[requote_trigger]
+    BOOK -. status .-> UART[status_uart] -- USB serial --> PC
 ```
- PC ──Ethernet──► DP83848 PHY ──MII──► eth_mac ─► ipv4_parser ─► udp_parser ─► order_decoder
-                                                                                    │
-                                             requote_trigger ◄─┬─ order_book_fsm ◄─┘
-                                             quote_engine    ◄─┘   (BRAM bid/ask books)
-```
 
-It passes all 230 simulation checks and the 24-case test on the real board.
-
-I also wrote a Python version with the same rules to compare against. Both give
-the same answer on 300,000 random orders, and the FPGA is a lot faster and more
-consistent. The write-up is in [docs/fpga_vs_python.md](docs/fpga_vs_python.md).
+**Tools:** SystemVerilog, Vivado 2025.2, xsim, Artix-7 FPGA, Python, PowerShell
 
 ## Sending an order
 
