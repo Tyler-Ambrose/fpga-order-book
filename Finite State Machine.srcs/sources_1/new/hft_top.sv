@@ -1,24 +1,13 @@
 `timescale 1ns / 1ps
-// ============================================================
-// hft_top - full receive-to-quote pipeline
-// ============================================================
+// Whole receive path: MII -> eth_mac -> ipv4_parser -> udp_parser ->
+// order_decoder -> order queue -> order_book_fsm -> quote_engine.
 //
-//   MII PHY -> eth_mac -> ipv4_parser -> udp_parser -> order_decoder
-//           -> order_book_fsm -> quote_engine / requote_trigger
+// Everything runs on the PHY's RX_CLK (25 MHz at 100 Mb/s). If the book ever
+// moves to a faster clock it'll need a CDC FIFO in front of it.
 //
-// Single clock domain: clk is the PHY's MII RX_CLK, and every stage runs
-// on it. The design is constrained at 100 MHz (TimingClosure.xdc), which
-// over-constrains a 25 MHz MII clock. Running the book on a faster
-// system clock would need a CDC FIFO between order_decoder and order_book_fsm.
-//
-// Throughput: a minimum-size frame is 84 bytes on the wire incl. preamble and
-// inter-frame gap (168 RX_CLK cycles at 100 Mb/s). A simple order takes ~8
-// cycles in the book and each extra level swept ~5, so a 16-deep order queue
-// absorbs bursts of large sweeps; order_dropped flags an overflow.
-//
-// Wire format of the UDP payload (10 bytes, big-endian, see order_decoder):
-//   [0] side  [1] order_type  [2..5] price (cents)  [6..9] quantity
-// ============================================================
+// A minimum-size frame takes 168 RX_CLK cycles, a simple order takes about 8
+// in the book, and a big sweep can take longer than a frame, hence the
+// 16-deep queue. order_dropped pulses if it ever overflows.
 module hft_top #(
     parameter int          SPREAD_CENTS = 10,
     parameter logic [15:0] UDP_PORT     = 16'd12346  // order feed destination port
@@ -131,9 +120,7 @@ module hft_top #(
         .order_type    (order_type)
     );
 
-    // ---------------- order queue ----------------
-    // A multi-level sweep can take longer than one minimum-size frame, so
-    // decoded orders are queued and handed to the book whenever it is idle.
+    // Order queue: the book takes the next order whenever it's idle.
     localparam int QDEPTH = 16;
     localparam int QAW    = $clog2(QDEPTH);
     typedef struct packed {

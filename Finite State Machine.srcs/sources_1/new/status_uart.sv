@@ -1,20 +1,13 @@
 `timescale 1ns / 1ps
-// ============================================================
-// status_uart - prints pipeline status lines over the USB-UART
-// ============================================================
-// Runs in the system clock domain. The status fields come from the MII
-// RX_CLK domain and are held stable by the sender for many cycles around
-// each toggle of snap_toggle, so they are sampled only after the toggle
-// has been synchronised (a toggle/hold handshake, not a multi-bit sync).
+// Prints a status line over the UART for each event.
 //
-// One ASCII line per event, all numbers hex:
+// The fields come from the RX_CLK domain. arty_top holds them steady for a
+// few cycles after flipping snap_toggle, so it's safe to grab them once the
+// toggle has come through the synchronizer.
+//
+// Line format (hex):
 //   T NNNN S BBBBBBBB AAAAAAAA MMMMMMMM Q DDDD FFFF CCCC EEEE\r\n
-//   T = B (boot) | O (order processed) | H (heartbeat)
-//   N = orders accepted   S = status_output   B/A = best bid/ask
-//   M = mid price         Q = quote_valid
-//   D = RX_DV bursts seen F = MAC frames      C = frames with good FCS
-//   E = parser frame_errors
-// ============================================================
+// T is B/O/H (boot, order, heartbeat); see the README for the rest.
 module status_uart #(
     parameter int CLKS_PER_BIT = 108,
     parameter int FIFO_DEPTH   = 16
@@ -38,7 +31,7 @@ module status_uart #(
     output logic        tx
 );
 
-    // ---------------- capture ----------------
+    // capture
     typedef struct packed {
         logic [1:0]  ev_type;
         logic [15:0] orders;
@@ -57,7 +50,7 @@ module status_uart #(
 
     logic boot_pending;
 
-    // ---------------- FIFO ----------------
+    // FIFO
     localparam int AW = $clog2(FIFO_DEPTH);
     entry_t fifo [0:FIFO_DEPTH-1];
     logic [AW:0] wr_ptr, rd_ptr;
@@ -93,7 +86,7 @@ module status_uart #(
         end
     end
 
-    // ---------------- formatter ----------------
+    // formatter
     function automatic logic [7:0] hx(input logic [3:0] n);
         return (n < 4'd10) ? (8'h30 + n) : (8'h37 + n);
     endfunction

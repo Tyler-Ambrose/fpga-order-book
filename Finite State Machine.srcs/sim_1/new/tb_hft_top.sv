@@ -43,7 +43,7 @@ module tb_hft_top;
     initial clk = 0;
     always #20 clk = ~clk;   // 25 MHz MII RX_CLK
 
-    // ---------------- scoreboard ----------------
+    // scoreboard
     int pass_cnt = 0, fail_cnt = 0;
     int new_order_count, requote_count, frame_error_count;
 
@@ -80,7 +80,7 @@ module tb_hft_top;
         end
     endtask
 
-    // ---------------- frame builder ----------------
+    // frame builder
     function automatic logic [31:0] crc32_next(input logic [31:0] crc_in, input logic [7:0] data);
         logic [31:0] c;
         c = crc_in ^ {24'h00, data};
@@ -153,7 +153,7 @@ module tb_hft_top;
         send_frame();
     endtask
 
-    // ---------------- stimulus ----------------
+    // stimulus
     localparam logic BID = 1'b0, ASK = 1'b1;
     localparam logic [1:0] NEW = 2'b00, CANCEL = 2'b01;
 

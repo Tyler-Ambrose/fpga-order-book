@@ -1,21 +1,14 @@
 `timescale 1ns / 1ps
-// ============================================================
-// arty_top - Digilent Arty A7-100T board wrapper for hft_top
-// ============================================================
-// - 100 MHz board clock -> MMCM -> 100 MHz system clock + 25 MHz PHY reference
-//   clock (the DP83848 PHY's clock is sourced by the FPGA on eth_ref_clk).
-// - Holds the PHY in reset ~10 ms after configuration / RESET button, then
-//   releases it; the PHY auto-negotiates (10/100) with the link partner.
-// - hft_top runs entirely on the PHY's MII RX_CLK.
-// - Status lines are printed on the USB-UART (921600 8N1) by status_uart:
-//   a boot line, one line per processed order, and a ~1.3 s heartbeat.
+// Arty A7-100T wrapper around hft_top.
 //
-// LEDs: LD4 = system clock alive (blink)   LD5 = RX_CLK alive (blink)
-//       LD6 = toggles on every order       LD7 = quote_valid
+// The FPGA has to supply the DP83848's 25 MHz reference clock, so the MMCM
+// makes that plus a 100 MHz system clock. The PHY is held in reset for ~10 ms
+// after config or the RESET button. Status goes out the USB-UART at 921600.
 //
-// Note: the RESET button resets the pipeline and best-price registers, but not
-// the order book RAM contents. Reprogram the FPGA for a completely empty book.
-// ============================================================
+// LEDs: LD4 sys clock blink, LD5 RX_CLK blink, LD6 toggles per order,
+// LD7 quote_valid.
+//
+// RESET doesn't clear the book RAM - reprogram if you want an empty book.
 module arty_top #(
     parameter int PHY_RST_BITS = 20   // PHY reset hold = 2^PHY_RST_BITS sys clocks (~10.5 ms)
 ) (
@@ -36,7 +29,7 @@ module arty_top #(
     output logic [3:0] led
 );
 
-    // ---------------- clocking ----------------
+    // clocking
     logic clkfb, clk25_mmcm, clk100_mmcm, locked;
     logic clk25, clk_sys, clk_rx;
 
@@ -68,7 +61,7 @@ module arty_top #(
         .Q(eth_ref_clk), .C(clk25), .CE(1'b1), .D1(1'b1), .D2(1'b0), .R(1'b0), .S(1'b0)
     );
 
-    // ---------------- system-domain reset & PHY reset ----------------
+    // system-domain reset & PHY reset
     wire arst_sys = !locked || !ck_rst;
     (* ASYNC_REG = "TRUE" *) logic [2:0] rst_sys_sync;
     always_ff @(posedge clk_sys or posedge arst_sys) begin
@@ -92,7 +85,7 @@ module arty_top #(
         end
     end
 
-    // ---------------- RX-domain reset ----------------
+    // RX-domain reset
     wire arst_rx = !phy_ready;
     (* ASYNC_REG = "TRUE" *) logic [2:0] rst_rx_sync;
     always_ff @(posedge clk_rx or posedge arst_rx) begin
@@ -101,7 +94,7 @@ module arty_top #(
     end
     wire rst_rx = rst_rx_sync[2];
 
-    // ---------------- MII input registers (packed into IOBs) ----------------
+    // MII input registers (packed into IOBs)
     (* IOB = "TRUE" *) logic       rx_dv_q, rx_er_q;
     (* IOB = "TRUE" *) logic [3:0] rxd_q;
     always_ff @(posedge clk_rx) begin
@@ -110,7 +103,7 @@ module arty_top #(
         rxd_q   <= eth_rxd;
     end
 
-    // ---------------- the pipeline ----------------
+    // the pipeline
     logic [31:0] best_bid, best_ask, mid, bid_q, ask_q;
     logic [1:0]  status;
     logic        quote_valid, requote, new_order, frame_error;
@@ -140,7 +133,7 @@ module arty_top #(
         .rx_frame_crc_ok (frame_crc_ok)
     );
 
-    // ---------------- RX-domain counters & status events ----------------
+    // RX-domain counters & status events
     logic [15:0] dv_bursts, frames, crc_ok, frame_errors, orders;
     logic        rx_dv_prev;
     logic [24:0] hb_cnt;         // 2^25 / 25 MHz ~= 1.34 s
@@ -202,7 +195,7 @@ module arty_top #(
         end
     end
 
-    // ---------------- UART status reporter (system domain) ----------------
+    // UART status reporter (system domain)
     status_uart #(.CLKS_PER_BIT(108)) u_status (
         .clk          (clk_sys),
         .rst          (rst_sys),
@@ -221,7 +214,7 @@ module arty_top #(
         .tx           (uart_rxd_out)
     );
 
-    // ---------------- LEDs ----------------
+    // LEDs
     logic [26:0] sys_blink;
     always_ff @(posedge clk_sys) sys_blink <= sys_blink + 1;
 

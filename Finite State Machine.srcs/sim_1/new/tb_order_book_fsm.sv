@@ -112,7 +112,7 @@ module tb_order_book_fsm;
         new_order = 0;
         wait_done();
 
-        // ---- checks for exact-match test ----
+        // checks for exact-match test
         check("exact match: ask book emptied", dut.ask_book[4100], 0);
         check("exact match: best_ask invalidated", dut.best_ask_price, 32'hFFFFFFFF);
         check("exact match: best_bid unchanged", dut.best_bid_price, 22000);
@@ -140,7 +140,7 @@ module tb_order_book_fsm;
         new_order = 0;
         wait_done();
 
-        // ---- checks for partial fill test ----
+        // checks for partial fill test
         check("partial fill A: ask book emptied", dut.ask_book[4100], 0);
         check("partial fill A: leftover rests on bid book", dut.bid_book[4100], 10);
         check("partial fill A: best_bid updated to new price", dut.best_bid_price, 22100);
@@ -167,7 +167,7 @@ module tb_order_book_fsm;
         new_order = 0;
         wait_done();
 
-        // ---- checks for partial fill test ----
+        // checks for partial fill test
         check("partial fill B: bid book decremented", dut.bid_book[4200], 50);
         check("partial fill B: best_bid unchanged", dut.best_bid_price, 22200);
         check("partial fill B: best_ask still invalid", dut.best_ask_price, 32'hFFFFFFFF);

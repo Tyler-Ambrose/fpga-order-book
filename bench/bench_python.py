@@ -1,15 +1,11 @@
 """
-Time the Python reference on this PC.
+Times the Python version three ways:
+
+  1. just the book
+  2. frame checks + decode + book (what the whole FPGA pipeline does)
+  3. a UDP socket on loopback, fed by a second process as fast as it can send
 
   python bench/bench_python.py [N]
-
-1. book only     : OrderBook.process() per order (the FPGA's order_book_fsm)
-2. frame path    : Ethernet FCS check + header parse + decode + book (the whole FPGA pipeline)
-3. UDP socket    : a receiving process on loopback doing recv + decode + book, fed by a
-                   sender process as fast as it can; measures sustained orders/s and loss
-
-Per-order latency uses perf_counter_ns around each call, minus the timer's own
-cost (measured). Throughput runs time the whole loop with no per-order timer.
 """
 import gc
 import multiprocessing as mp

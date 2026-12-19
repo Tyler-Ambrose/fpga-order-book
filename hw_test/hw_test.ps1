@@ -26,7 +26,7 @@ function Write-Check([string]$name, [bool]$ok, [string]$detail = "") {
     else     { $script:fail++; Write-Host "FAIL: $name $detail" }
 }
 
-# ---------------- serial port (opened before programming so the boot line is caught) ----------------
+# serial port (opened before programming so the boot line is caught)
 $sp = New-Object System.IO.Ports.SerialPort $ComPort, 921600, ([System.IO.Ports.Parity]::None), 8, ([System.IO.Ports.StopBits]::One)
 $sp.NewLine = "`r`n"
 $sp.ReadTimeout = 200
@@ -70,7 +70,7 @@ function ConvertFrom-StatusLine([string]$l) {
 }
 
 try {
-    # ---------------- program ----------------
+    # program
     if (-not $NoProgram) {
         Write-Host "== Programming $Bit"
         $tcl = Join-Path $PSScriptRoot "program_arty.tcl"
@@ -84,7 +84,7 @@ try {
     $boot = Wait-Line "B " 0 5
     Write-Check "boot line received over UART" ($null -ne $boot)
 
-    # ---------------- link ----------------
+    # link
     Write-Host "== Waiting for Ethernet link on '$Adapter'"
     $deadline = (Get-Date).AddSeconds(60); $ip = $null
     while ((Get-Date) -lt $deadline) {
@@ -101,7 +101,7 @@ try {
     if (-not $ip) { throw "no link / no IPv4 address on $Adapter" }
     $bcast = if ($ip -like '169.254.*') { '169.254.255.255' } else { ($ip -replace '\.\d+$', '.255') }
 
-    # ---------------- heartbeat: MAC sees real traffic ----------------
+    # heartbeat: MAC sees real traffic
     Write-Host "== Heartbeat check (Windows background traffic)"
     $udp = New-Object System.Net.Sockets.UdpClient (New-Object System.Net.IPEndPoint ([System.Net.IPAddress]::Parse($ip)), 0)
     $udp.EnableBroadcast = $true
@@ -116,7 +116,7 @@ try {
         Write-Check "heartbeat: wrong-port datagrams produced no orders" ($h.Orders -eq 0)
     } else { Write-Check "heartbeat line received" $false }
 
-    # ---------------- orders ----------------
+    # orders
     function Send-Order([int]$side, [int]$type, [uint32]$price, [uint32]$qty) {
         $b = New-Object byte[] 10
         $b[0] = $side; $b[1] = $type
@@ -156,7 +156,7 @@ try {
     Invoke-Cases $cases
     $orderNo = $script:orderNo
 
-    # ---------------- burst ----------------
+    # burst
     Write-Host "== Burst: 12 orders back-to-back"
     $mark = $script:lines.Count
     for ($i = 0; $i -lt 12; $i++) { Send-Order 0 0 (22000 + $i) 1 }   # resting bids below nothing; no crosses (best ask 22400)
@@ -173,7 +173,7 @@ try {
     $orderNo += 12
     $script:orderNo = $orderNo
 
-    # ---------------- level scan, sweeps, range check ----------------
+    # level scan, sweeps, range check
     # Book now: bids 220.00..220.11 x1 each, asks 224.00 x4 and 225.00 x10
     Write-Host "== Multi-level sweep, next-level scan, range check"
     Invoke-Cases @(
@@ -184,7 +184,7 @@ try {
     )
     $orderNo = $script:orderNo
 
-    # ---------------- final heartbeat ----------------
+    # final heartbeat
     $hb = Wait-Line "H " $script:lines.Count 3
     if ($hb) {
         $h = ConvertFrom-StatusLine $hb.Line

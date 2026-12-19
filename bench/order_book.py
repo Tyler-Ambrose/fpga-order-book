@@ -1,18 +1,13 @@
 """
-Python reference implementation of the FPGA pipeline, for comparison.
+Python version of the FPGA pipeline, with the same rules, so the two can be
+checked against each other and timed.
 
-Same semantics as the RTL:
-  * Frame path: Ethernet FCS (CRC-32) check, EtherType 0x0800, IPv4 protocol 17
-    (UDP, IHL = 5), UDP destination port filter, 10-byte order decode
-    (side, order_type, price, quantity; big-endian).
-  * Book: price levels in integer cents, $180.00-$289.99 (index = price - 18000),
-    NEW / CANCEL, multi-level matching sweeps, next-best level after a level
-    empties, out-of-range rejects, EXEC/MULTI as no-ops.
-  * Results per order: (status, best_bid, best_ask, rejected), where
-    status 0 = rested untouched, 1 = partially filled, 2 = fully filled,
-    3 = cancel processed; best_bid 0 / best_ask 0xFFFFFFFF = empty side.
+process() returns (status, best_bid, best_ask, rejected) just like the RTL:
+status 0 rested, 1 partial, 2 filled, 3 cancel. An empty bid side is 0 and an
+empty ask side is 0xFFFFFFFF.
 
-Next-best levels use heaps with lazy deletion (idiomatic Python; O(log n)).
+The next best level comes from a heap per side (stale entries are skipped
+when popped) instead of the FPGA's bitmaps.
 """
 import heapq
 import struct
@@ -119,8 +114,8 @@ _HDR = struct.Struct(">BBII")
 
 
 def decode_frame(frame):
-    """Parse a full Ethernet frame (incl. 4-byte FCS) exactly like the RTL front end.
-    Returns (side, otype, price, qty) or None if the frame is dropped."""
+    """Same checks as eth_mac/ipv4_parser/udp_parser. frame includes the FCS.
+    Returns (side, otype, price, qty), or None if the frame gets dropped."""
     if len(frame) < 14 + 20 + 8 + 10 + 4:
         return None
     body, fcs = frame[:-4], frame[-4:]

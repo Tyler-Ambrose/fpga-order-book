@@ -30,7 +30,7 @@ module tb_arty_top;
         end
     endtask
 
-    // ---------------- UART receiver (921600 baud = 1085 ns/bit; DUT uses 1080) ----------------
+    // UART receiver (921600 baud = 1085 ns/bit; DUT uses 1080)
     localparam real BIT_NS = 1080.0;
     string lines[$];
     string cur = "";
@@ -53,7 +53,7 @@ module tb_arty_top;
         end
     end
 
-    // ---------------- frame builder (same as tb_hft_top) ----------------
+    // frame builder (same as tb_hft_top)
     function automatic logic [31:0] crc32_next(input logic [31:0] crc_in, input logic [7:0] data);
         logic [31:0] c;
         c = crc_in ^ {24'h00, data};

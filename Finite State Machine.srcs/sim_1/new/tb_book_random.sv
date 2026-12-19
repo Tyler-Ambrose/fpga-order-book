@@ -1,10 +1,8 @@
 `timescale 1ns / 1ps
-// Drives order_book_fsm with a recorded order stream and writes its results,
-// for comparison against the Python reference (bench/compare.py), and records
-// the cycles each order takes (new_order accepted -> order_done).
-//
-//   +ORDERS=<orders_N.hex>  +RESULTS=<fpga_N.txt>  (defaults: orders.hex / fpga.txt in the run directory)
-//   Result line: "status best_bid best_ask rejected cycles" (hex, cycles decimal)
+// Plays an order file from bench/gen_orders.py into order_book_fsm and writes
+// one line per order: "status bid ask rejected cycles" (cycles in decimal).
+// bench/compare.py checks it against the Python results.
+// Reads orders.hex / writes fpga.txt in the run dir (+ORDERS= / +RESULTS= to override).
 module tb_book_random;
     logic clk = 0, rst_n = 0;
     logic new_order = 0;

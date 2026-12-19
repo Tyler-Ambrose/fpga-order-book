@@ -1,57 +1,18 @@
-// ============================================================
-// ENCODING REFERENCE
-// ============================================================
-// side (1 bit):
-//   0 = BID (buy order)
-//   1 = ASK (sell order)
+// Price-level order book for one instrument.
 //
-// order_type (2 bits):
-//   00 = NEW      (implemented)
-//   01 = CANCEL   (implemented)
-//   10 = EXEC     (NOT implemented - no-op)
-//   11 = MULTI    (NOT implemented - no-op)
+// Prices are in cents, $180.00-$289.99 (index = price - 18000). Anything
+// outside that range is rejected. Each side keeps the resting quantity per
+// level in BRAM, plus an occupancy bitmap (172 x 64-bit words and a 172-bit
+// summary) so the next best level can be found in 1-2 cycles after the best
+// one empties.
 //
-// status_output (2 bits):
-//   00 = NEW order accepted, resting untouched (never crossed)
-//   01 = NEW order partially filled (remainder resting)
-//   10 = NEW order fully filled
-//   11 = CANCEL processed
+// side:        0 bid, 1 ask
+// order_type:  0 NEW, 1 CANCEL, 2/3 (EXEC/MULTI) are ignored
+// status:      0 rested, 1 partial fill, 2 full fill, 3 cancel done
 //
-// price: 32-bit, in cents. price_index = price - BASE_PRICE
-// BASE_PRICE = 18000 ($180.00), BOOK_DEPTH = 11000 (covers $180.00-$289.99).
-// Orders priced outside that range are rejected (order_rejected pulse,
-// book and status_output untouched).
-//
-// ============================================================
-// DESIGN NOTES
-// ============================================================
-// Books: bid_book/ask_book hold the resting quantity per price level in BRAM
-// with a registered read port (bid_book_read/ask_book_read follow book_idx
-// one cycle later), hence the FETCH state before MATCH.
-//
-// Next-best level: each side keeps an occupancy bitmap, one bit per price
-// level, stored as 172 x 64-bit words in distributed RAM, plus a 172-bit
-// summary register (bit w = word w non-empty). When the best level empties
-// (fully matched or cancelled), SCAN finds the next resting level:
-//   SCAN : look in the emptied level's own word (masked to the far side of
-//          it); if empty, priority-encode the summary to find the nearest
-//          non-empty word
-//   SCAN2: priority-encode that word
-// so the next best price is found in 1-2 cycles regardless of distance.
-//
-// Matching sweeps multiple levels: MATCH -> (SCAN) -> MATCH_CHECK -> FETCH ->
-// MATCH ... until the order is filled or no longer crosses; any remainder
-// rests in UPDATE.
-//
-// Handshake: ready is high in IDLE; the order fields are captured on the
-// cycle new_order && ready. order_done pulses when the order's results
-// (status_output, best_bid/best_ask) are final, or with order_rejected.
-//
-// History: 7/14 - 15 testcases written, all passed; status_output added.
-// BRAM inference fixed by the registered read port + FETCH state. Level scan,
-// multi-level sweeps and the price range check added 12/19.
-// ============================================================
-
+// A crossing order walks the book MATCH -> SCAN -> MATCH_CHECK -> FETCH ->
+// MATCH until it's filled or stops crossing; whatever is left rests.
+// FETCH is there because the BRAM read is registered.
 
 `timescale 1ns / 1ps
 
@@ -130,7 +91,7 @@ module order_book_fsm(
 
     state_t current_state, next_state;
 
-    // ---------------- priority encoders / masks ----------------
+    // priority encoders / masks
     function automatic logic [5:0] msb64(input logic [63:0] v);
         msb64 = 0;
         for (int i = 0; i < 64; i++) if (v[i]) msb64 = 6'(i);
@@ -148,7 +109,7 @@ module order_book_fsm(
         for (int i = WORDS-1; i >= 0; i--) if (v[i]) lsb_w = 8'(i);
     endfunction
 
-    // ---------------- level scan (combinational) ----------------
+    // level scan (combinational)
     wire [7:0]  sw = scan_start[13:6];
     wire [5:0]  sb = scan_start[5:0];
     wire [63:0] near_word = scan_bid ? (bid_occ[sw] & ({64{1'b1}} >> (6'd63 - sb)))   // bits <= sb
@@ -168,7 +129,7 @@ module order_book_fsm(
     wire [63:0] scan2_word    = scan_bid ? bid_occ[scan_w] : ask_occ[scan_w];
     wire [13:0] scan2_idx     = {scan_w, scan_bid ? msb64(scan2_word) : lsb64(scan2_word)};
 
-    // ---------------- derived conditions ----------------
+    // derived conditions
     wire in_range       = (price_reg >= BASE_PRICE) && (price_reg < BASE_PRICE + BOOK_DEPTH);
     wire [31:0] contra_read = (side_reg == BID) ? ask_book_read : bid_book_read;
     wire [31:0] own_read    = (side_reg == BID) ? bid_book_read : ask_book_read;
@@ -180,7 +141,7 @@ module order_book_fsm(
                     ((side_reg == ASK) && (price_reg <= best_bid_price)));
     wire cancel_empties_best = (order_type_reg == T_CANCEL) && own_emptied && (price_reg == own_best);
 
-    // ---------------- current_state ----------------
+    // current_state
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) current_state <= IDLE;
         else        current_state <= next_state;
@@ -188,7 +149,7 @@ module order_book_fsm(
 
     assign ready = (current_state == IDLE);
 
-    // ---------------- next state ----------------
+    // next state
     always_comb begin
         next_state = current_state;
         case (current_state)
@@ -208,7 +169,7 @@ module order_book_fsm(
         endcase
     end
 
-    // ---------------- order capture / working registers ----------------
+    // order capture / working registers
     always_ff @(posedge clk) begin
         if (current_state == IDLE && new_order) begin
             price_reg      <= price;
@@ -235,7 +196,7 @@ module order_book_fsm(
         if (current_state == SCAN) scan_w <= far_w;
     end
 
-    // ---------------- best bid / best ask ----------------
+    // best bid / best ask
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             best_bid_price <= NO_BID;
@@ -264,7 +225,7 @@ module order_book_fsm(
         end
     end
 
-    // ---------------- status / done ----------------
+    // status / done
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             matched_reg    <= 1'b0;
@@ -292,7 +253,7 @@ module order_book_fsm(
         end
     end
 
-    // ---------------- book address ----------------
+    // book address
     always_comb begin
         if (current_state == FETCH || current_state == MATCH)
             book_idx = (side_reg == BID) ? (best_ask_price - BASE_PRICE)    // BID crosses: best ask level
@@ -301,7 +262,7 @@ module order_book_fsm(
             book_idx = price_index;                                         // the order's own level
     end
 
-    // ---------------- book writes ----------------
+    // book writes
     logic        bid_we, ask_we;
     logic [31:0] bid_wdata, ask_wdata;
     always_comb begin
